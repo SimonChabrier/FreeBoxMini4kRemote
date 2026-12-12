@@ -4,6 +4,7 @@ import { actions, useSnapshot } from '../store';
 import { SHORTCUT_HELP } from '../shortcuts';
 import { CHANNEL_ROWS } from './RemoteSections';
 import { Icon } from './Icon';
+import { DiscoveredPlayers } from './DiscoveredPlayers';
 
 type Props = { onClose: () => void };
 
@@ -114,13 +115,17 @@ export function SettingsModal({ onClose }: Props) {
     actions.connect(targetHost);
   };
 
-  const handleSaveAndConnect = async (event: FormEvent) => {
+  const addAndConnect = async (name: string, targetHost: string) => {
+    await actions.savePlayer(name, targetHost);
+    setNameInput('');
+    connectToHost(targetHost);
+  };
+
+  const handleSaveAndConnect = (event: FormEvent) => {
     event.preventDefault();
     const trimmedHost = ipInput.trim();
     if (!trimmedHost) return;
-    await actions.savePlayer(nameInput.trim() || trimmedHost, trimmedHost);
-    setNameInput('');
-    connectToHost(trimmedHost);
+    addAndConnect(nameInput.trim() || trimmedHost, trimmedHost);
   };
 
   const handleSelectPlayer = (player: SavedPlayer) => {
@@ -192,7 +197,15 @@ export function SettingsModal({ onClose }: Props) {
           )}
 
           <Collapsible title="Ajouter un Player" open={addPlayerOpen} onToggle={() => setAddPlayerOpen(open => !open)}>
+            {!pairing && (
+              <DiscoveredPlayers
+                savedHosts={players.map(p => p.host)}
+                onSelect={player => addAndConnect(player.name, player.host)}
+              />
+            )}
+
             <form onSubmit={handleSaveAndConnect}>
+              {!pairing && <p className="manual-title">Ou saisissez son adresse IP</p>}
               <label className="field">
                 <span>Nom (optionnel)</span>
                 <input value={nameInput} onChange={e => setNameInput(e.target.value)} placeholder="Salon" />
@@ -204,7 +217,6 @@ export function SettingsModal({ onClose }: Props) {
                   onChange={e => setIpInput(e.target.value)}
                   placeholder="192.168.0.50"
                   spellCheck={false}
-                  autoFocus={players.length === 0}
                 />
               </label>
               <button type="submit" className="primary-button">

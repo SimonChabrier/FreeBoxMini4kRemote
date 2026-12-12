@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, screen, shell } from 'electron';
 import path from 'node:path';
 import { Connection } from './connection';
+import { discoverPlayers } from './discovery';
 import { getSettings, updateSettings } from './store';
 import { Commands, type Command, type Snapshot } from '../shared/types';
 
@@ -106,6 +107,7 @@ function registerIpc() {
     if (typeof uri === 'string' && uri.startsWith('https://')) connection.appLink(uri);
   });
 
+  ipcMain.handle('freebox:discover', () => discoverPlayers());
   ipcMain.handle('freebox:save-player', (_event, name: unknown, host: unknown) => {
     if (typeof host !== 'string' || !host.trim()) return getSettings().players;
     const trimmedHost = host.trim();

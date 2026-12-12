@@ -15,9 +15,11 @@ npm run dev        # développement (rechargement à chaud)
 npm run dist       # installeur + exécutable portable dans dist/
 ```
 
-Au premier lancement, les réglages s'ouvrent : saisissez l'IP du Player, puis
+Au premier lancement, les réglages s'ouvrent et listent les Players trouvés
+sur le réseau (mDNS) : cliquez le vôtre — ou saisissez son IP — puis entrez
 le code à 6 caractères affiché sur la TV. Les lancements suivants se
-reconnectent sans code.
+reconnectent sans code. Windows peut demander d'autoriser l'app dans le
+pare-feu lors de la première recherche : acceptez pour les réseaux privés.
 
 ## Ce qui change par rapport au mobile
 
@@ -56,6 +58,7 @@ src/
   main/                 process principal (Node)
     androidtv/          protocole Android TV Remote v2
     connection.ts       équivalent de AuthService + RemoteService (mobile)
+    discovery.ts        recherche des Players sur le réseau (mDNS)
     store.ts            réglages JSON + certificats chiffrés
     index.ts            fenêtre, IPC
   preload/              pont IPC sécurisé (window.freebox)

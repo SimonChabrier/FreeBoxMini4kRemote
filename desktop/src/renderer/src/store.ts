@@ -51,6 +51,7 @@ export const actions = {
   submitPairingCode: (code: string) => api.submitPairingCode(code),
   reconnect: () => api.reconnect(),
   repair: () => api.repair(),
+  discoverPlayers: () => api.discoverPlayers(),
   async connect(host: string) {
     set({ host });
     await api.connect(host);

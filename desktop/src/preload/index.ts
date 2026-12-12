@@ -22,6 +22,7 @@ const api: FreeboxApi = {
   number: value => ipcRenderer.send('freebox:number', value),
   appLink: uri => ipcRenderer.send('freebox:app-link', uri),
 
+  discoverPlayers: () => ipcRenderer.invoke('freebox:discover'),
   savePlayer: (name, host) => ipcRenderer.invoke('freebox:save-player', name, host),
   removePlayer: host => ipcRenderer.invoke('freebox:remove-player', host),
   toggleFavorite: channel => ipcRenderer.invoke('freebox:toggle-favorite', channel),

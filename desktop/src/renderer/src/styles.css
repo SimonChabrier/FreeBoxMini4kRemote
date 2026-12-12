@@ -314,6 +314,56 @@ input:focus-visible {
   margin-top: 2px;
 }
 
+.discovered {
+  margin-bottom: 8px;
+}
+
+.discovered__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.discovered__header .icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.discovered__player {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  background: var(--surface-alt);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 8px;
+}
+
+.discovered__player:hover {
+  background: var(--surface-hover);
+}
+
+.discovered__text {
+  flex: 1;
+}
+
+.discovered__empty {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin: 4px 0 8px;
+}
+
+.manual-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 8px 0 10px;
+}
+
 .button-row {
   display: flex;
   gap: 8px;

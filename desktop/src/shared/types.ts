@@ -10,6 +10,9 @@ export type ConnectionState =
 
 export type SavedPlayer = { name: string; host: string };
 
+// Player trouvé sur le réseau local par mDNS.
+export type DiscoveredPlayer = { name: string; host: string };
+
 // Codes touches Android TV Remote v2 (enum remote.RemoteKeyCode).
 export const KeyCode = {
   HOME: 3,
@@ -83,6 +86,8 @@ export type FreeboxApi = {
   number(value: number): void;
   appLink(uri: string): void;
 
+  // Recherche les Players sur le réseau local (quelques secondes).
+  discoverPlayers(): Promise<DiscoveredPlayer[]>;
   savePlayer(name: string, host: string): Promise<SavedPlayer[]>;
   removePlayer(host: string): Promise<SavedPlayer[]>;
   toggleFavorite(channel: number): Promise<number[]>;
