@@ -22,6 +22,12 @@ export function RemoteScreen() {
     (async () => {
       const persisted = await AuthService.loadPersistedHost();
       setHost(persisted);
+      // Pas encore de Player enregistré : rien à quoi se connecter, on ouvre
+      // les réglages (recherche automatique sur le réseau).
+      if ((await AuthService.getSavedPlayers()).length === 0) {
+        setSettingsVisible(true);
+        return;
+      }
       AuthService.connect();
     })();
     FavoritesService.load();

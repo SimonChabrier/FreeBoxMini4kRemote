@@ -13,6 +13,7 @@ import {
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons/static';
 import { AuthService, ConnectionState, SavedPlayer } from '../services/AuthService';
 import { FavoriteChannelsList } from './FavoriteChannelsList';
+import { DiscoveredPlayers } from './DiscoveredPlayers';
 import { colors } from '../constants/theme';
 
 type Props = {
@@ -91,13 +92,17 @@ export function SettingsModal({ visible, onClose, state, host }: Props) {
     AuthService.connect();
   };
 
-  const handleSaveAndConnect = async () => {
-    const trimmedHost = ipInput.trim();
-    const trimmedName = nameInput.trim() || trimmedHost;
-    const updated = await AuthService.savePlayer(trimmedName, trimmedHost);
+  const addAndConnect = async (name: string, targetHost: string) => {
+    const updated = await AuthService.savePlayer(name, targetHost);
     setPlayers(updated);
     setNameInput('');
-    connectToHost(trimmedHost);
+    connectToHost(targetHost);
+  };
+
+  const handleSaveAndConnect = () => {
+    const trimmedHost = ipInput.trim();
+    if (!trimmedHost) return;
+    addAndConnect(nameInput.trim() || trimmedHost, trimmedHost);
   };
 
   const handleSelectPlayer = (player: SavedPlayer) => {
@@ -195,6 +200,11 @@ export function SettingsModal({ visible, onClose, state, host }: Props) {
 
             {addPlayerOpen && (
               <View style={styles.collapsibleContent}>
+                {visible && !pairing && (
+                  <DiscoveredPlayers savedHosts={players.map(p => p.host)} onSelect={addAndConnect} />
+                )}
+
+                {!pairing && <Text style={styles.manualTitle}>Ou saisissez son adresse IP</Text>}
                 <Text style={styles.label}>Nom (optionnel)</Text>
                 <TextInput
                   style={styles.input}
@@ -305,6 +315,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: 6,
     marginTop: 12,
+  },
+  manualTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '600',
+    marginTop: 8,
   },
   hintRow: {
     flexDirection: 'row',

@@ -28,6 +28,8 @@ Freebox.
   pour la connexion au Player.
 - **react-native-modpow** (patché) — calcul cryptographique pour la
   génération de certificat.
+- **react-native-zeroconf** — découverte des Players sur le réseau local
+  (mDNS / DNS-SD).
 - **react-native-keychain** — stockage sécurisé des certificats d'appairage
   (Keychain iOS / Keystore Android).
 - **@react-native-async-storage/async-storage** — persistance légère
@@ -38,6 +40,10 @@ Freebox.
 
 - **Écran unique, sans navigation.** Tout est accessible d'un seul coup d'œil,
   sans onglets ni changement d'écran, dans l'esprit d'une vraie télécommande.
+- **Détection automatique.** Les Players allumés sur le même réseau sont
+  trouvés tout seuls (mDNS, service `_androidtvremote2._tcp` annoncé par les
+  Android TV) : un tap suffit pour les ajouter, sans saisir d'adresse IP. La
+  saisie manuelle reste possible si le réseau bloque cette découverte.
 - **Multi-Players.** Plusieurs Freebox peuvent être enregistrées (nom + IP)
   et sélectionnées en un tap depuis les Réglages. Chaque Player conserve son
   propre certificat d'appairage (clé Keychain dérivée de l'IP) : changer de
