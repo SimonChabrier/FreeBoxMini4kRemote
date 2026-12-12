@@ -1,0 +1,55 @@
+{
+  "name": "freebox-remote-desktop",
+  "productName": "Freebox Remote",
+  "version": "0.0.1",
+  "private": true,
+  "description": "TÃ©lÃ©commande Freebox Player Mini 4K pour PC",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test:protocol": "tsx scripts/fake-player.ts",
+    "fake-player": "tsx scripts/fake-player.ts --serve",
+    "dist": "electron-vite build && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.simonchabrier.freeboxremote.desktop",
+    "productName": "Freebox Remote",
+    "files": [
+      "out/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "dependencies": {
+    "bonjour-service": "^1.4.4",
+    "node-forge": "^1.4.4",
+    "protobufjs": "^7.6.6"
+  },
+  "devDependencies": {
+    "@mdi/js": "^7.4.47",
+    "@types/node": "^22.20.8",
+    "@types/node-forge": "^1.3.14",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2"
+  }
+}

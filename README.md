@@ -6,6 +6,9 @@ protocole natif Android TV Remote v2 — le même protocole que l'application
 officielle Android TV Remote de Google, sans passer par l'ancienne API HTTP
 Freebox.
 
+Une **version PC** (Windows, Electron) se trouve dans [`desktop/`](desktop/README.md).
+Elle a la même interface, avec en plus des raccourcis clavier.
+
 ## Stack technique
 
 - **React Native CLI** (pas Expo) — nécessaire pour utiliser des sockets TCP
