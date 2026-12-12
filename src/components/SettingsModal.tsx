@@ -13,6 +13,7 @@ import {
 import { MaterialDesignIcons } from '@react-native-vector-icons/material-design-icons/static';
 import { AuthService, ConnectionState, SavedPlayer } from '../services/AuthService';
 import { FavoriteChannelsList } from './FavoriteChannelsList';
+import { DiscoveredPlayers } from './DiscoveredPlayers';
 import { colors } from '../constants/theme';
 
 type Props = {
@@ -51,18 +52,22 @@ export function SettingsModal({ visible, onClose, state, host }: Props) {
   const [ipInput, setIpInput] = useState(host);
   const [nameInput, setNameInput] = useState('');
   const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState(false);
   const [players, setPlayers] = useState<SavedPlayer[]>([]);
   const [addPlayerOpen, setAddPlayerOpen] = useState(false);
   const [favoritesOpen, setFavoritesOpen] = useState(false);
   const connected = state === 'connected';
   const pairing = state === 'pairing_required';
   const { dot: statusDot, bg: statusBg } = statusColor(state);
-  const connectedPlayerName = players.find(p => p.host === host)?.name;
+  const currentPlayer = players.find(p => p.host === host);
+  const connectedPlayerName = currentPlayer?.name;
+  const canRetry = (state === 'error' || state === 'disconnected') && !!currentPlayer;
 
   useEffect(() => {
     if (visible) {
       setIpInput(host);
       setPinInput('');
+      setPinError(false);
       AuthService.getSavedPlayers().then(list => {
         setPlayers(list);
         // Pas encore de Player enregistré : on ouvre directement le formulaire.
@@ -83,16 +88,21 @@ export function SettingsModal({ visible, onClose, state, host }: Props) {
     await AuthService.setHost(targetHost);
     setIpInput(targetHost);
     setPinInput('');
+    setPinError(false);
     AuthService.connect();
   };
 
-  const handleSaveAndConnect = async () => {
-    const trimmedHost = ipInput.trim();
-    const trimmedName = nameInput.trim() || trimmedHost;
-    const updated = await AuthService.savePlayer(trimmedName, trimmedHost);
+  const addAndConnect = async (name: string, targetHost: string) => {
+    const updated = await AuthService.savePlayer(name, targetHost);
     setPlayers(updated);
     setNameInput('');
-    connectToHost(trimmedHost);
+    connectToHost(targetHost);
+  };
+
+  const handleSaveAndConnect = () => {
+    const trimmedHost = ipInput.trim();
+    if (!trimmedHost) return;
+    addAndConnect(nameInput.trim() || trimmedHost, trimmedHost);
   };
 
   const handleSelectPlayer = (player: SavedPlayer) => {
@@ -107,6 +117,7 @@ export function SettingsModal({ visible, onClose, state, host }: Props) {
 
   const handleSubmitPin = async () => {
     const accepted = await AuthService.submitPairingCode(pinInput.trim());
+    setPinError(!accepted);
     if (accepted) {
       setPinInput('');
     }
@@ -161,6 +172,20 @@ export function SettingsModal({ visible, onClose, state, host }: Props) {
                     </TouchableOpacity>
                   </View>
                 ))}
+                {canRetry && (
+                  <View style={styles.retryRow}>
+                    <TouchableOpacity style={styles.secondaryButton} onPress={() => AuthService.connect()}>
+                      <Text style={styles.primaryButtonText}>Réessayer</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.secondaryButton, styles.retrySpacer]}
+                      onPress={() => AuthService.repair()}
+                      accessibilityHint="Oublie l'appairage et affiche un nouveau code sur la TV"
+                    >
+                      <Text style={styles.primaryButtonText}>Réappairer</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </>
             )}
 
@@ -175,6 +200,11 @@ export function SettingsModal({ visible, onClose, state, host }: Props) {
 
             {addPlayerOpen && (
               <View style={styles.collapsibleContent}>
+                {visible && !pairing && (
+                  <DiscoveredPlayers savedHosts={players.map(p => p.host)} onSelect={addAndConnect} />
+                )}
+
+                {!pairing && <Text style={styles.manualTitle}>Ou saisissez son adresse IP</Text>}
                 <Text style={styles.label}>Nom (optionnel)</Text>
                 <TextInput
                   style={styles.input}
@@ -206,14 +236,20 @@ export function SettingsModal({ visible, onClose, state, host }: Props) {
                     <TextInput
                       style={styles.input}
                       value={pinInput}
-                      onChangeText={text => setPinInput(text.toUpperCase())}
+                      onChangeText={text => {
+                        setPinInput(text.toUpperCase());
+                        setPinError(false);
+                      }}
                       placeholder="A1B2C3"
                       placeholderTextColor={colors.textMuted}
                       keyboardType="default"
                       autoCapitalize="characters"
                       autoCorrect={false}
-                      maxLength={8}
+                      maxLength={6}
                     />
+                    {pinError && (
+                      <Text style={styles.errorText}>Code incorrect, vérifiez les 6 caractères affichés.</Text>
+                    )}
                     <TouchableOpacity style={styles.primaryButton} onPress={handleSubmitPin}>
                       <Text style={styles.primaryButtonText}>Valider le code</Text>
                     </TouchableOpacity>
@@ -280,6 +316,12 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     marginTop: 12,
   },
+  manualTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '600',
+    marginTop: 8,
+  },
   hintRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -305,6 +347,25 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
     marginTop: 12,
+  },
+  secondaryButton: {
+    flex: 1,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  retryRow: {
+    flexDirection: 'row',
+    marginBottom: 8,
+  },
+  retrySpacer: {
+    marginLeft: 8,
+  },
+  errorText: {
+    color: colors.offline,
+    fontSize: 13,
+    marginTop: 6,
   },
   primaryButtonText: {
     color: colors.text,

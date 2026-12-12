@@ -22,16 +22,22 @@ export function RemoteScreen() {
     (async () => {
       const persisted = await AuthService.loadPersistedHost();
       setHost(persisted);
+      // Pas encore de Player enregistré : rien à quoi se connecter, on ouvre
+      // les réglages (recherche automatique sur le réseau).
+      if ((await AuthService.getSavedPlayers()).length === 0) {
+        setSettingsVisible(true);
+        return;
+      }
       AuthService.connect();
     })();
     FavoritesService.load();
   }, []);
 
-  // Premier appairage : la TV affiche un code PIN dès que l'événement 'secret'
-  // arrive, donc on ouvre directement les réglages pour le saisir sans action
-  // manuelle de l'utilisateur.
+  // Premier appairage (la TV affiche un code PIN dès l'événement 'secret') ou
+  // échec de connexion / appairage révoqué (boutons Réessayer / Réappairer) :
+  // on ouvre directement les réglages, sans action manuelle de l'utilisateur.
   useEffect(() => {
-    if (state === 'pairing_required') {
+    if (state === 'pairing_required' || state === 'error') {
       setSettingsVisible(true);
     }
   }, [state]);

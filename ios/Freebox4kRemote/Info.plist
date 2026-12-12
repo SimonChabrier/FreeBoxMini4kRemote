@@ -33,8 +33,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_androidtvremote2._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Cette app a besoin d'accéder à votre réseau local pour se connecter à la Freebox Player Mini 4K.</string>
+	<string>Cette app a besoin d'accéder à votre réseau local pour trouver la Freebox Player Mini 4K et s'y connecter.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string></string>
 	<key>RCTNewArchEnabled</key>

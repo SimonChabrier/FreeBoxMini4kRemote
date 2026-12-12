@@ -6,6 +6,12 @@ jest.mock('react-native-tcp-socket', () => ({
   createConnection: jest.fn(),
 }));
 
+jest.mock('react-native-zeroconf', () => ({
+  __esModule: true,
+  default: jest.fn(),
+  useZeroconf: () => ({ services: [], isScanning: false, error: null, stop: jest.fn(), restart: jest.fn() }),
+}));
+
 jest.mock('react-native-keychain', () => ({
   getGenericPassword: jest.fn(() => Promise.resolve(false)),
   setGenericPassword: jest.fn(() => Promise.resolve(true)),

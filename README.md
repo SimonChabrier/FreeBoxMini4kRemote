@@ -14,11 +14,22 @@ Freebox.
 - **TypeScript**
 - **[react-native-androidtv-remote](https://github.com/vricosti/react-native-androidtv-remote)**
   — implémentation du protocole Android TV Remote v2 (pairing, envoi de
-  touches, lancement d'apps).
+  touches, lancement d'apps). Patchée via `patch-package` pour corriger
+  plusieurs défauts :
+  - découpage des messages reçus ;
+  - codes d'appairage commençant par 80–FF refusés à tort ;
+  - reconnexions « fantômes » après arrêt ;
+  - boucle de reconnexion sans fin ;
+  - appairage révoqué jamais détecté sur Android.
+
+  Le test `__tests__/androidtvRemote.test.js` la vérifie contre un faux
+  Player.
 - **react-native-tcp-socket** (patché via `patch-package`) — sockets TCP/TLS
   pour la connexion au Player.
 - **react-native-modpow** (patché) — calcul cryptographique pour la
   génération de certificat.
+- **react-native-zeroconf** — découverte des Players sur le réseau local
+  (mDNS / DNS-SD).
 - **react-native-keychain** — stockage sécurisé des certificats d'appairage
   (Keychain iOS / Keystore Android).
 - **@react-native-async-storage/async-storage** — persistance légère
@@ -29,6 +40,10 @@ Freebox.
 
 - **Écran unique, sans navigation.** Tout est accessible d'un seul coup d'œil,
   sans onglets ni changement d'écran, dans l'esprit d'une vraie télécommande.
+- **Détection automatique.** Les Players allumés sur le même réseau sont
+  trouvés tout seuls (mDNS, service `_androidtvremote2._tcp` annoncé par les
+  Android TV) : un tap suffit pour les ajouter, sans saisir d'adresse IP. La
+  saisie manuelle reste possible si le réseau bloque cette découverte.
 - **Multi-Players.** Plusieurs Freebox peuvent être enregistrées (nom + IP)
   et sélectionnées en un tap depuis les Réglages. Chaque Player conserve son
   propre certificat d'appairage (clé Keychain dérivée de l'IP) : changer de
@@ -42,6 +57,10 @@ Freebox.
   pendant que le reste s'estompe.
 - **Robustesse réseau.** Toutes les commandes envoyées sont protégées contre
   les coupures transitoires de socket — une commande qui échoue ne fait
-  jamais planter l'app, et la reconnexion se fait sans intervention.
+  jamais planter l'app, et la reconnexion se fait sans intervention, de plus
+  en plus espacée tant que le Player reste injoignable.
+- **Réappairage.** Si le Player refuse le certificat (appairage révoqué côté
+  TV), les Réglages s'ouvrent avec *Réessayer* / *Réappairer*. Un mauvais
+  code PIN peut être corrigé sans relancer l'appairage.
 - **Raccourcis d'applications** (YouTube, Prime Video) via lancement direct,
   sans passer par le Play Store.
