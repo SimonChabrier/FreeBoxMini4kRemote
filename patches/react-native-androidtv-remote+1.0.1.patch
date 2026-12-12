@@ -1,0 +1,927 @@
+diff --git a/node_modules/react-native-androidtv-remote/dist/framing.js b/node_modules/react-native-androidtv-remote/dist/framing.js
+new file mode 100644
+index 0000000..cb29f5f
+--- /dev/null
++++ b/node_modules/react-native-androidtv-remote/dist/framing.js
+@@ -0,0 +1,56 @@
++"use strict";
++
++// [patch FreeBoxMini4kRemote] Découpage du flux en messages protobuf
++// "length-delimited" (varint de longueur + message).
++//
++// La version d'origine supposait qu'un paquet reçu = exactement un message
++// dont la longueur tient sur un octet (< 128). Plusieurs messages groupés dans
++// un même paquet, un message coupé en deux ou un message de plus de 127
++// octets bloquaient alors la réception jusqu'à la coupure de la connexion.
++
++Object.defineProperty(exports, "__esModule", { value: true });
++exports.FrameReader = void 0;
++
++var _buffer = require("buffer");
++
++function readVarint(buffer) {
++  var value = 0;
++  var shift = 0;
++  for (var i = 0; i < buffer.length && i < 5; i++) {
++    var byte = buffer[i];
++    value |= (byte & 0x7f) << shift;
++    if ((byte & 0x80) === 0) {
++      return { value: value, size: i + 1 };
++    }
++    shift += 7;
++  }
++  return null;
++}
++
++class FrameReader {
++  constructor() {
++    this.pending = _buffer.Buffer.alloc(0);
++  }
++
++  // Ajoute les octets reçus et renvoie les messages complets (préfixe de
++  // longueur inclus, prêts pour decodeDelimited).
++  push(data) {
++    this.pending = _buffer.Buffer.concat([this.pending, _buffer.Buffer.from(data)]);
++    var frames = [];
++    for (;;) {
++      var header = readVarint(this.pending);
++      if (!header) break;
++      var total = header.size + header.value;
++      if (this.pending.length < total) break;
++      frames.push(this.pending.subarray(0, total));
++      this.pending = this.pending.subarray(total);
++    }
++    return frames;
++  }
++
++  reset() {
++    this.pending = _buffer.Buffer.alloc(0);
++  }
++}
++
++exports.FrameReader = FrameReader;
+diff --git a/node_modules/react-native-androidtv-remote/dist/index.js b/node_modules/react-native-androidtv-remote/dist/index.js
+index f31bad3..f9b5a86 100644
+--- a/node_modules/react-native-androidtv-remote/dist/index.js
++++ b/node_modules/react-native-androidtv-remote/dist/index.js
+@@ -1,30 +1,39 @@
+ "use strict";
+ 
+-Object.defineProperty(exports, "__esModule", {
+-  value: true
+-});
+-exports.default = exports.RemoteKeyCode = exports.RemoteDirection = exports.AndroidRemote = void 0;
++// [patch FreeBoxMini4kRemote] AndroidRemote :
++// - relaie l'événement 'reconnecting' du RemoteManager ;
++// - relaie 'error' (sans écouteur, un 'error' émis par le RemoteManager
++//   faisait planter l'app) ;
++// - stop() pendant un appairage ferme réellement la connexion d'appairage et
++//   empêche start() de poursuivre vers la connexion de commande.
++
++Object.defineProperty(exports, "__esModule", { value: true });
++// Requires core-js d'origine conservés : sans eux, l'ordre de chargement de
++// core-js change et Function.prototype.toString part en récursion infinie
++// (RangeError: Maximum call stack size exceeded) sous Metro.
+ require("core-js/modules/es.promise.js");
++exports.default = exports.RemoteKeyCode = exports.RemoteDirection = exports.AndroidRemote = void 0;
++
+ var _CertificateGenerator = require("./certificate/CertificateGenerator.js");
+ var _PairingManager = require("./pairing/PairingManager.js");
+ var _RemoteManager = require("./remote/RemoteManager.js");
+ var _RemoteMessageManager = require("./remote/RemoteMessageManager.js");
+ var _events = _interopRequireDefault(require("events"));
+ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
+-function asyncGeneratorStep(n, t, e, r, o, a, c) { try { var i = n[a](c), u = i.value; } catch (n) { return void e(n); } i.done ? t(u) : Promise.resolve(u).then(r, o); }
+-function _asyncToGenerator(n) { return function () { var t = this, e = arguments; return new Promise(function (r, o) { var a = n.apply(t, e); function _next(n) { asyncGeneratorStep(a, r, o, _next, _throw, "next", n); } function _throw(n) { asyncGeneratorStep(a, r, o, _next, _throw, "throw", n); } _next(void 0); }); }; }
++
++var FORWARDED_EVENTS = ['powered', 'volume', 'current_app', 'ready', 'unpaired', 'reconnecting', 'error'];
++
+ class AndroidRemote extends _events.default {
+   constructor(host, options) {
+-    var _options$cert, _options$cert2, _options$cert3, _options$cert4, _options$cert5, _options$cert6, _options$cert7, _options$cert8;
+-    console.log('AndroidRemote.constructor');
+     super();
++    var cert = options.cert || {};
+     this.host = host;
+     this.cert = {
+-      key: (_options$cert = options.cert) === null || _options$cert === void 0 ? void 0 : _options$cert.key,
+-      cert: (_options$cert2 = options.cert) === null || _options$cert2 === void 0 ? void 0 : _options$cert2.cert,
+-      androidKeyStore: (_options$cert3 = options.cert) !== null && _options$cert3 !== void 0 && _options$cert3.androidKeyStore ? (_options$cert4 = options.cert) === null || _options$cert4 === void 0 ? void 0 : _options$cert4.androidKeyStore : '',
+-      certAlias: (_options$cert5 = options.cert) !== null && _options$cert5 !== void 0 && _options$cert5.certAlias ? (_options$cert6 = options.cert) === null || _options$cert6 === void 0 ? void 0 : _options$cert6.certAlias : '',
+-      keyAlias: (_options$cert7 = options.cert) !== null && _options$cert7 !== void 0 && _options$cert7.keyAlias ? (_options$cert8 = options.cert) === null || _options$cert8 === void 0 ? void 0 : _options$cert8.keyAlias : ''
++      key: cert.key,
++      cert: cert.cert,
++      androidKeyStore: cert.androidKeyStore || '',
++      certAlias: cert.certAlias || '',
++      keyAlias: cert.keyAlias || ''
+     };
+     this.pairing_port = options.pairing_port ? options.pairing_port : 6467;
+     this.remote_port = options.remote_port ? options.remote_port : 6466;
+@@ -35,84 +44,107 @@ class AndroidRemote extends _events.default {
+     };
+     this.remoteManager = null;
+     this.pairingManager = null;
++    this.stopped = false;
+   }
+-  start() {
+-    var _this = this;
+-    return _asyncToGenerator(function* () {
+-      if (_this.remoteManager) {
+-        console.log('AndroidRemote.start() has already been started...');
++
++  async start() {
++    if (this.remoteManager) {
++      console.log('AndroidRemote.start() has already been started...');
++      return;
++    }
++    this.stopped = false;
++
++    if (!this.cert || !this.cert.key || !this.cert.cert) {
++      this.cert = _CertificateGenerator.CertificateGenerator.generateFull(this.service_name);
++      if (this.pairingManager) {
++        this.pairingManager.removeAllListeners();
++        this.pairingManager.cancelPairing();
++      }
++      var pairing = new _PairingManager.PairingManager(this.host, this.pairing_port, this.cert, this.service_name, this.systeminfo);
++      this.pairingManager = pairing;
++      pairing.on('secret', () => this.emit('secret'));
++      var paired;
++      try {
++        paired = await pairing.start();
++      } finally {
++        if (this.pairingManager === pairing) this.pairingManager = null;
++      }
++      if (!paired || this.stopped) {
+         return;
+       }
+-      console.log('AndroidRemote.start()');
+-      if (!_this.cert || !_this.cert.key || !_this.cert.cert) {
+-        _this.cert = _CertificateGenerator.CertificateGenerator.generateFull(_this.service_name);
+-        console.log('Before creating PairingManager');
+-        // Clean up any existing pairing manager
+-        if (_this.pairingManager) {
+-          _this.pairingManager.removeAllListeners();
+-          _this.pairingManager = null;
+-        }
+-        _this.pairingManager = new _PairingManager.PairingManager(_this.host, _this.pairing_port, _this.cert, _this.service_name, _this.systeminfo);
+-        _this.pairingManager.on('secret', () => _this.emit('secret'));
+-        var paired = yield _this.pairingManager.start();
+-        if (!paired) {
++    }
++
++    var remote = new _RemoteManager.RemoteManager(this.host, this.remote_port, this.cert, this.systeminfo);
++    this.remoteManager = remote;
++    FORWARDED_EVENTS.forEach(event => {
++      remote.on(event, value => {
++        // Pas d'écouteur 'error' côté app : on ne le relaie pas, pour ne pas
++        // déclencher l'exception d'EventEmitter.
++        if (event === 'error' && this.listenerCount('error') === 0) {
++          console.debug('AndroidRemote error', value);
+           return;
+         }
+-      }
+-      _this.remoteManager = new _RemoteManager.RemoteManager(_this.host, _this.remote_port, _this.cert, _this.systeminfo);
+-      _this.remoteManager.on('powered', powered => _this.emit('powered', powered));
+-      _this.remoteManager.on('volume', volume => _this.emit('volume', volume));
+-      _this.remoteManager.on('current_app', current_app => _this.emit('current_app', current_app));
+-      _this.remoteManager.on('ready', () => _this.emit('ready'));
+-      _this.remoteManager.on('unpaired', () => _this.emit('unpaired'));
+-      yield new Promise(resolve => setTimeout(resolve, 1000));
+-      var started = yield _this.remoteManager.start().catch(error => {
+-        console.error(error);
++        this.emit(event, value);
+       });
+-      return started;
+-    })();
++    });
++
++    await new Promise(resolve => setTimeout(resolve, 1000));
++    if (this.stopped || this.remoteManager !== remote) return false;
++    var started = await remote.start().catch(error => {
++      console.debug(error);
++    });
++    return started;
+   }
++
+   sendPairingCode(code) {
+-    var _this$pairingManager;
+-    return (_this$pairingManager = this.pairingManager) === null || _this$pairingManager === void 0 ? void 0 : _this$pairingManager.sendCode(code);
++    return this.pairingManager ? this.pairingManager.sendCode(code) : Promise.resolve(false);
+   }
++
+   cancelPairing() {
+-    var _this$pairingManager2;
+-    return (_this$pairingManager2 = this.pairingManager) === null || _this$pairingManager2 === void 0 ? void 0 : _this$pairingManager2.cancelPairing();
++    return this.pairingManager ? this.pairingManager.cancelPairing() : false;
++  }
++
++  // Les envois lèvent une exception si la connexion n'est pas établie, pour
++  // que l'app puisse le signaler (au lieu d'ignorer la commande en silence).
++  requireRemote() {
++    if (!this.remoteManager) throw new Error('Socket is closed');
++    return this.remoteManager;
+   }
++
+   sendPower() {
+-    var _this$remoteManager;
+-    return (_this$remoteManager = this.remoteManager) === null || _this$remoteManager === void 0 ? void 0 : _this$remoteManager.sendPower();
++    return this.requireRemote().sendPower();
+   }
++
+   sendAppLink(app_link) {
+-    var _this$remoteManager2;
+-    return (_this$remoteManager2 = this.remoteManager) === null || _this$remoteManager2 === void 0 ? void 0 : _this$remoteManager2.sendAppLink(app_link);
++    return this.requireRemote().sendAppLink(app_link);
+   }
++
+   sendKey(key, direction) {
+-    var _this$remoteManager3;
+-    return (_this$remoteManager3 = this.remoteManager) === null || _this$remoteManager3 === void 0 ? void 0 : _this$remoteManager3.sendKey(key, direction);
++    return this.requireRemote().sendKey(key, direction);
+   }
++
+   getCertificate() {
+     return {
+       key: this.cert.key,
+       cert: this.cert.cert
+     };
+   }
++
+   stop() {
+-    // Remove event listeners from remoteManager
++    this.stopped = true;
+     if (this.remoteManager) {
+-      this.remoteManager.removeAllListeners(); // Use removeAllListeners() instead of individual removes
++      this.remoteManager.removeAllListeners();
+       this.remoteManager.stop();
+       this.remoteManager = null;
+     }
+-
+-    // Remove event listeners from pairingManager
+     if (this.pairingManager) {
+       this.pairingManager.removeAllListeners();
++      this.pairingManager.cancelPairing();
+       this.pairingManager = null;
+     }
+   }
+ }
++
+ exports.AndroidRemote = AndroidRemote;
+ var remoteMessageManager = new _RemoteMessageManager.RemoteMessageManager();
+ var RemoteKeyCode = exports.RemoteKeyCode = remoteMessageManager.RemoteKeyCode;
+@@ -122,4 +154,4 @@ var _default = exports.default = {
+   CertificateGenerator: _CertificateGenerator.CertificateGenerator,
+   RemoteKeyCode,
+   RemoteDirection
+-};
+\ No newline at end of file
++};
+diff --git a/node_modules/react-native-androidtv-remote/dist/pairing/PairingManager.js b/node_modules/react-native-androidtv-remote/dist/pairing/PairingManager.js
+index 69d3333..67ade17 100644
+--- a/node_modules/react-native-androidtv-remote/dist/pairing/PairingManager.js
++++ b/node_modules/react-native-androidtv-remote/dist/pairing/PairingManager.js
+@@ -1,168 +1,149 @@
+ "use strict";
+ 
+-Object.defineProperty(exports, "__esModule", {
+-  value: true
+-});
+-exports.PairingManager = void 0;
++// [patch FreeBoxMini4kRemote] Réécriture du PairingManager :
++// - découpage correct des messages (voir ../framing.js) ;
++// - l'octet de contrôle du code était comparé en signé d'un côté et en non
++//   signé de l'autre : tout code commençant par 80–FF était refusé à tort ;
++// - un mauvais code ne coupe plus la session d'appairage : le code reste
++//   affiché sur la TV et l'utilisateur peut corriger sa saisie ;
++// - cancelPairing() ne plante plus si la connexion est déjà fermée.
++
++Object.defineProperty(exports, "__esModule", { value: true });
++// Requires core-js d'origine conservés : sans eux, l'ordre de chargement de
++// core-js change et Function.prototype.toString part en récursion infinie
++// (RangeError: Maximum call stack size exceeded) sous Metro.
+ require("core-js/modules/es.error.cause.js");
+ require("core-js/modules/es.json.stringify.js");
+ require("core-js/modules/es.parse-int.js");
+ require("core-js/modules/es.promise.js");
++exports.PairingManager = void 0;
++
+ var _PairingMessageManager = require("./PairingMessageManager.js");
+ var _nodeForge = _interopRequireDefault(require("node-forge"));
+-var _buffer = require("buffer");
+ var _events = _interopRequireDefault(require("events"));
+ var _reactNativeTcpSocket = _interopRequireDefault(require("react-native-tcp-socket"));
++var _framing = require("../framing.js");
+ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
+-function asyncGeneratorStep(n, t, e, r, o, a, c) { try { var i = n[a](c), u = i.value; } catch (n) { return void e(n); } i.done ? t(u) : Promise.resolve(u).then(r, o); }
+-function _asyncToGenerator(n) { return function () { var t = this, e = arguments; return new Promise(function (r, o) { var a = n.apply(t, e); function _next(n) { asyncGeneratorStep(a, r, o, _next, _throw, "next", n); } function _throw(n) { asyncGeneratorStep(a, r, o, _next, _throw, "throw", n); } _next(void 0); }); }; }
+-//import RNFS from 'react-native-fs';
++
++var forge = _nodeForge.default;
++var TcpSockets = _reactNativeTcpSocket.default;
+ 
+ class PairingManager extends _events.default {
+   constructor(host, port, certs, service_name, systeminfo) {
+     super();
+     this.host = host;
+     this.port = port;
+-    this.chunks = _buffer.Buffer.from([]);
+     this.certs = certs;
+     this.service_name = service_name;
+     this.pairingMessageManager = new _PairingMessageManager.PairingMessageManager(systeminfo);
++    this.frames = new _framing.FrameReader();
++    this.client = null;
+     this.isCancelled = false;
++    this.paired = false;
+   }
+ 
+-  /*
+-  async logCertificates(clientCert, serverCert) {
+-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+-      const logDir = `${RNFS.DocumentDirectoryPath}/logs`;
+-      const logFile = `${logDir}/certificates-${timestamp}.log`;
+-    
+-      try {
+-        // Create logs directory if it doesn't exist
+-        await RNFS.mkdir(logDir, { NSURLIsExcludedFromBackupKey: true });
+-    
+-        const logContent = `
+-    === Certificate Log Generated at ${new Date().toISOString()} ===
+-    Client Certificate:
+-    ${JSON.stringify(clientCert, null, 2)}
+-    Server Certificate:
+-    ${JSON.stringify(serverCert, null, 2)}
+-    `;
+-    
+-        await RNFS.writeFile(logFile, logContent, 'utf8');
+-        console.debug(`Certificates logged to: ${logFile}`);
+-    
+-        // Log the full path for debugging
+-        console.debug('Document Directory:', RNFS.DocumentDirectoryPath);
+-      } catch (error) {
+-        console.error('Error writing certificate logs:', error);
+-      }
+-    }*/
+-
+-  sendCode(code) {
+-    var _this = this;
+-    return _asyncToGenerator(function* () {
+-      console.debug("Sending code : ", code);
+-      var code_bytes = _this.hexStringToBytes(code);
+-      var client_certificate = yield _this.client.getCertificate();
+-      var server_certificate = yield _this.client.getPeerCertificate();
+-      //await this.logCertificates(client_certificate, server_certificate);
+-      var sha256 = _nodeForge.default.md.sha256.create();
+-      sha256.update(_nodeForge.default.util.hexToBytes(client_certificate.modulus), 'raw');
+-      sha256.update(_nodeForge.default.util.hexToBytes("0" + client_certificate.exponent.slice(2)), 'raw');
+-      sha256.update(_nodeForge.default.util.hexToBytes(server_certificate.modulus), 'raw');
+-      sha256.update(_nodeForge.default.util.hexToBytes("0" + server_certificate.exponent.slice(2)), 'raw');
+-      sha256.update(_nodeForge.default.util.hexToBytes(code.slice(2)), 'raw');
+-      var hash = sha256.digest().getBytes();
+-      var hash_array = Array.from(hash, c => c.charCodeAt(0) & 0xff);
+-      var check = hash_array[0];
+-      if (check !== code_bytes[0]) {
+-        console.error("Code validation failed");
+-        _this.client.destroy(new Error("Bad Code"));
+-        return false;
+-      } else {
+-        console.debug("Code validated, sending pairing secret");
+-        _this.client.write(_this.pairingMessageManager.createPairingSecret(hash_array));
+-        return true;
+-      }
+-    })();
++  async sendCode(code) {
++    var client = this.client;
++    if (!client) return false;
++    var normalized = String(code).trim().toUpperCase();
++    if (!/^[0-9A-F]{6}$/.test(normalized)) return false;
++
++    var client_certificate = await client.getCertificate();
++    var server_certificate = await client.getPeerCertificate();
++    if (!client_certificate || !server_certificate) return false;
++
++    var sha256 = forge.md.sha256.create();
++    sha256.update(forge.util.hexToBytes(client_certificate.modulus), 'raw');
++    sha256.update(forge.util.hexToBytes("0" + client_certificate.exponent.slice(2)), 'raw');
++    sha256.update(forge.util.hexToBytes(server_certificate.modulus), 'raw');
++    sha256.update(forge.util.hexToBytes("0" + server_certificate.exponent.slice(2)), 'raw');
++    sha256.update(forge.util.hexToBytes(normalized.slice(2)), 'raw');
++
++    var hash = sha256.digest().getBytes();
++    var hash_array = Array.from(hash, c => c.charCodeAt(0) & 0xff);
++    var check = parseInt(normalized.slice(0, 2), 16);
++    if (hash_array[0] !== check) {
++      console.debug("Code validation failed");
++      return false;
++    }
++    if (this.client !== client || client.destroyed) return false;
++    client.write(this.pairingMessageManager.createPairingSecret(hash_array));
++    return true;
+   }
++
+   cancelPairing() {
+     this.isCancelled = true;
+-    this.client.destroy(new Error("Pairing canceled"));
++    if (this.client) this.client.destroy();
+     return false;
+   }
++
+   start() {
+-    var _this2 = this;
+-    return _asyncToGenerator(function* () {
+-      return new Promise((resolve, reject) => {
+-        var options = {
+-          port: _this2.port,
+-          host: _this2.host,
+-          key: _this2.certs.key,
+-          cert: _this2.certs.cert,
+-          rejectUnauthorized: false,
+-          // if true => use ca
+-          // Specific to react-native-tcp-socket (patched)
+-          androidKeyStore: _this2.certs.androidKeyStore,
+-          certAlias: _this2.certs.certAlias,
+-          keyAlias: _this2.certs.keyAlias
+-        };
+-
+-        //console.debug('PairingManager.start(): before connectTLS');
+-        _this2.client = _reactNativeTcpSocket.default.connectTLS(options, () => {
+-          console.debug(_this2.host + " Pairing connected");
+-        });
+-        _this2.isCancelled = false;
+-        _this2.client.pairingManager = _this2;
+-        _this2.client.on("secureConnect", () => {
+-          console.debug(_this2.host + " Pairing secure connected ");
+-          _this2.client.write(_this2.pairingMessageManager.createPairingRequest(_this2.service_name));
+-        });
+-        _this2.client.on('data', data => {
+-          var buffer = _buffer.Buffer.from(data);
+-          _this2.chunks = _buffer.Buffer.concat([_this2.chunks, buffer]);
+-          if (_this2.chunks.length > 0 && _this2.chunks.readInt8(0) === _this2.chunks.length - 1) {
+-            var message = _this2.pairingMessageManager.parse(_this2.chunks);
+-            console.debug("Receive : " + Array.from(_this2.chunks));
+-            console.debug("Receive : " + JSON.stringify(message.toJSON()));
+-            if (message.status !== _this2.pairingMessageManager.Status.STATUS_OK) {
+-              _this2.client.destroy(new Error(message.status));
+-            } else {
+-              if (message.pairingRequestAck) {
+-                _this2.client.write(_this2.pairingMessageManager.createPairingOption());
+-              } else if (message.pairingOption) {
+-                _this2.client.write(_this2.pairingMessageManager.createPairingConfiguration());
+-              } else if (message.pairingConfigurationAck) {
+-                _this2.emit('secret');
+-              } else if (message.pairingSecretAck) {
+-                console.debug(_this2.host + " Paired!");
+-                _this2.client.destroy();
+-              } else {
+-                console.debug(_this2.host + " What Else ?");
+-              }
+-            }
+-            _this2.chunks = _buffer.Buffer.from([]);
++    return new Promise((resolve, reject) => {
++      var options = {
++        port: this.port,
++        host: this.host,
++        key: this.certs.key,
++        cert: this.certs.cert,
++        rejectUnauthorized: false,
++        // Specific to react-native-tcp-socket (patched)
++        androidKeyStore: this.certs.androidKeyStore,
++        certAlias: this.certs.certAlias,
++        keyAlias: this.certs.keyAlias
++      };
++
++      this.isCancelled = false;
++      this.paired = false;
++      this.frames.reset();
++      var client = TcpSockets.connectTLS(options, () => {
++        console.debug(this.host + " Pairing connected");
++      });
++      this.client = client;
++
++      client.on("secureConnect", () => {
++        console.debug(this.host + " Pairing secure connected ");
++        client.write(this.pairingMessageManager.createPairingRequest(this.service_name));
++      });
++
++      client.on('data', data => {
++        var frames = this.frames.push(data);
++        for (var i = 0; i < frames.length; i++) {
++          var message = this.pairingMessageManager.parse(frames[i]);
++          if (message.status !== this.pairingMessageManager.Status.STATUS_OK) {
++            console.debug(this.host + " Pairing status " + message.status);
++            client.destroy();
++            return;
+           }
+-        });
+-        _this2.client.on('close', hasError => {
+-          if (hasError) {
+-            console.log('PairingManager.close() failure');
+-            reject(false);
+-          } else if (_this2.isCancelled) {
+-            console.log('PairingManager.close() on cancelPairing()');
+-            _this2.isCancelled = false;
+-            reject(false);
+-          } else {
+-            console.log('PairingManager.close() success');
+-            resolve(true);
++          if (message.pairingRequestAck) {
++            client.write(this.pairingMessageManager.createPairingOption());
++          } else if (message.pairingOption) {
++            client.write(this.pairingMessageManager.createPairingConfiguration());
++          } else if (message.pairingConfigurationAck) {
++            this.emit('secret');
++          } else if (message.pairingSecretAck) {
++            console.debug(this.host + " Paired!");
++            this.paired = true;
++            client.destroy();
+           }
+-        });
+-        _this2.client.on('error', error => {
+-          console.error(error);
+-        });
++        }
+       });
+-    })();
++
++      client.on('error', error => {
++        console.debug(this.host + " Pairing error", error);
++      });
++
++      // Succès uniquement si le Player a confirmé l'appairage : une fermeture
++      // sans erreur mais sans confirmation (Player qui coupe) est un échec.
++      client.on('close', () => {
++        if (this.client === client) this.client = null;
++        if (this.paired && !this.isCancelled) {
++          resolve(true);
++        } else {
++          reject(false);
++        }
++      });
++    });
+   }
++
+   hexStringToBytes(q) {
+     var bytes = [];
+     for (var i = 0; i < q.length; i += 2) {
+@@ -175,4 +156,5 @@ class PairingManager extends _events.default {
+     return bytes;
+   }
+ }
+-exports.PairingManager = PairingManager;
+\ No newline at end of file
++
++exports.PairingManager = PairingManager;
+diff --git a/node_modules/react-native-androidtv-remote/dist/remote/RemoteManager.js b/node_modules/react-native-androidtv-remote/dist/remote/RemoteManager.js
+index 1137978..5c05f10 100644
+--- a/node_modules/react-native-androidtv-remote/dist/remote/RemoteManager.js
++++ b/node_modules/react-native-androidtv-remote/dist/remote/RemoteManager.js
+@@ -1,179 +1,199 @@
+ "use strict";
+ 
+-Object.defineProperty(exports, "__esModule", {
+-  value: true
+-});
+-exports.RemoteManager = void 0;
++// [patch FreeBoxMini4kRemote] Réécriture du RemoteManager :
++// - découpage correct des messages (voir ../framing.js) ;
++// - stop() est définitif : la version d'origine pouvait relancer une
++//   connexion "fantôme" si stop() tombait pendant le délai de reconnexion ;
++// - reconnexion automatique avec délai croissant (1 s → 15 s) au lieu d'une
++//   boucle toutes les secondes, et événement 'reconnecting' pour l'interface ;
++// - 'unpaired' détecté d'après le message d'erreur : react-native-tcp-socket
++//   ne transmet qu'un message texte (jamais de code "ECONNRESET"), la
++//   détection d'origine ne se déclenchait donc jamais. Seul un refus AVANT que
++//   la connexion soit prête compte comme appairage révoqué.
++
++Object.defineProperty(exports, "__esModule", { value: true });
++// Requires core-js d'origine conservés : sans eux, l'ordre de chargement de
++// core-js change et Function.prototype.toString part en récursion infinie
++// (RangeError: Maximum call stack size exceeded) sous Metro.
+ require("core-js/modules/es.json.stringify.js");
+ require("core-js/modules/es.promise.js");
++exports.RemoteManager = void 0;
++
+ var _RemoteMessageManager = require("./RemoteMessageManager.js");
+ var _events = _interopRequireDefault(require("events"));
+-var _buffer = require("buffer");
+ var _reactNativeTcpSocket = _interopRequireDefault(require("react-native-tcp-socket"));
++var _framing = require("../framing.js");
+ function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }
+-function asyncGeneratorStep(n, t, e, r, o, a, c) { try { var i = n[a](c), u = i.value; } catch (n) { return void e(n); } i.done ? t(u) : Promise.resolve(u).then(r, o); }
+-function _asyncToGenerator(n) { return function () { var t = this, e = arguments; return new Promise(function (r, o) { var a = n.apply(t, e); function _next(n) { asyncGeneratorStep(a, r, o, _next, _throw, "next", n); } function _throw(n) { asyncGeneratorStep(a, r, o, _next, _throw, "throw", n); } _next(void 0); }); }; }
++
++var TcpSockets = _reactNativeTcpSocket.default;
++
++var RECONNECT_MIN_DELAY_MS = 1000;
++var RECONNECT_MAX_DELAY_MS = 15000;
++// Le Player envoie un ping toutes les 5 s.
++var IDLE_TIMEOUT_MS = 10000;
++// Erreurs typiques d'un Player qui refuse notre certificat pendant la
++// négociation TLS (connexion réinitialisée, alerte TLS…).
++var CERTIFICATE_REJECTED = /reset|ECONNRESET|handshake|certificate|alert|ssl|disconnected before secure/i;
++
++function errorMessage(error) {
++  if (!error) return '';
++  if (typeof error === 'string') return error;
++  return [error.code, error.message].filter(Boolean).join(' ');
++}
++
+ class RemoteManager extends _events.default {
+   constructor(host, port, certs, systeminfo) {
+     super();
+     this.host = host;
+     this.port = port;
+     this.certs = certs;
+-    this.chunks = _buffer.Buffer.from([]);
+-    this.error = null;
+     this.remoteMessageManager = new _RemoteMessageManager.RemoteMessageManager(systeminfo);
+-    this.isManualStop = false;
++    this.frames = new _framing.FrameReader();
++    this.client = null;
++    this.error = null;
++    this.reconnectTimer = null;
++    this.reconnectAttempts = 0;
++    this.disposed = false;
+   }
++
+   start() {
+-    var _this = this;
+-    return _asyncToGenerator(function* () {
+-      return new Promise((resolve, reject) => {
+-        var options = {
+-          port: _this.port,
+-          host: _this.host,
+-          key: _this.certs.key,
+-          cert: _this.certs.cert,
+-          rejectUnauthorized: false,
+-          // Specific to react-native-tcp-socket (patched)
+-          androidKeyStore: _this.certs.androidKeyStore,
+-          certAlias: _this.certs.certAlias,
+-          keyAlias: _this.certs.keyAlias
+-          //ca: require('../../../../client-selfsigned.crt'),
+-        };
+-        console.debug("Start Remote Connect");
+-        _this.isManualStop = false;
+-
+-        //console.debug('RemoteManager.start(): before connectTLS');
+-        _this.client = _reactNativeTcpSocket.default.connectTLS(options, () => {
+-          console.debug("Remote connected");
+-        });
+-        _this.client.on('timeout', () => {
+-          console.debug('timeout');
+-          _this.client.destroy();
+-        });
+-
+-        // Le ping est reçu toutes les 5 secondes
+-        _this.client.setTimeout(10000);
+-        _this.client.on("secureConnect", () => {
+-          console.debug(_this.host + " Remote secureConnect");
+-          resolve(true);
+-        });
+-        _this.client.on('data', data => {
+-          var buffer = _buffer.Buffer.from(data);
+-          _this.chunks = _buffer.Buffer.concat([_this.chunks, buffer]);
+-          if (_this.chunks.length > 0 && _this.chunks.readInt8(0) === _this.chunks.length - 1) {
+-            var message = _this.remoteMessageManager.parse(_this.chunks);
+-            if (!message.remotePingRequest) {
+-              //console.debug(this.host + " Receive : " + Array.from(this.chunks));
+-              console.debug(_this.host + " Receive : " + JSON.stringify(message.toJSON()));
+-            }
+-            if (message.remoteConfigure) {
+-              _this.client.write(_this.remoteMessageManager.createRemoteConfigure(622, "Build.MODEL", "Build.MANUFACTURER", 1, "Build.VERSION.RELEASE"));
+-              _this.emit('ready');
+-            } else if (message.remoteSetActive) {
+-              _this.client.write(_this.remoteMessageManager.createRemoteSetActive(622));
+-            } else if (message.remotePingRequest) {
+-              _this.client.write(_this.remoteMessageManager.createRemotePingResponse(message.remotePingRequest.val1));
+-            } else if (message.remoteImeKeyInject) {
+-              _this.emit('current_app', message.remoteImeKeyInject.appInfo.appPackage);
+-            } else if (message.remoteImeBatchEdit) {
+-              console.debug("Receive IME BATCH EDIT" + message.remoteImeBatchEdit);
+-            } else if (message.remoteImeShowRequest) {
+-              console.debug("Receive IME SHOW REQUEST" + message.remoteImeShowRequest);
+-            } else if (message.remoteVoiceBegin) {
+-              //console.debug("Receive VOICE BEGIN" + message.remoteVoiceBegin);
+-            } else if (message.remoteVoicePayload) {
+-              //console.debug("Receive VOICE PAYLOAD" + message.remoteVoicePayload);
+-            } else if (message.remoteVoiceEnd) {
+-              //console.debug("Receive VOICE END" + message.remoteVoiceEnd);
+-            } else if (message.remoteStart) {
+-              _this.emit('powered', message.remoteStart.started);
+-            } else if (message.remoteSetVolumeLevel) {
+-              _this.emit('volume', {
+-                level: message.remoteSetVolumeLevel.volumeLevel,
+-                maximum: message.remoteSetVolumeLevel.volumeMax,
+-                muted: message.remoteSetVolumeLevel.volumeMuted
+-              });
+-              //console.debug("Receive SET VOLUME LEVEL" + message.remoteSetVolumeLevel.toJSON().toString());
+-            } else if (message.remoteSetPreferredAudioDevice) {
+-              //console.debug("Receive SET PREFERRED AUDIO DEVICE" + message.remoteSetPreferredAudioDevice);
+-            } else if (message.remoteError) {
+-              console.debug("Receive REMOTE ERROR");
+-              _this.emit('error', {
+-                error: message.remoteError
+-              });
+-            } else {
+-              console.log("What else ?");
+-            }
+-            _this.chunks = _buffer.Buffer.from([]);
++    return new Promise((resolve, reject) => {
++      if (this.disposed) {
++        resolve(false);
++        return;
++      }
++      var options = {
++        port: this.port,
++        host: this.host,
++        key: this.certs.key,
++        cert: this.certs.cert,
++        rejectUnauthorized: false,
++        // Specific to react-native-tcp-socket (patched)
++        androidKeyStore: this.certs.androidKeyStore,
++        certAlias: this.certs.certAlias,
++        keyAlias: this.certs.keyAlias
++      };
++
++      console.debug("Start Remote Connect");
++      this.error = null;
++      this.frames.reset();
++      var client = TcpSockets.connectTLS(options, () => {
++        console.debug("Remote connected");
++      });
++      this.client = client;
++      var ready = false;
++
++      client.on('timeout', () => {
++        console.debug('timeout');
++        client.destroy();
++      });
++      client.setTimeout(IDLE_TIMEOUT_MS);
++
++      client.on("secureConnect", () => {
++        console.debug(this.host + " Remote secureConnect");
++        resolve(true);
++      });
++
++      client.on('data', data => {
++        var frames = this.frames.push(data);
++        for (var i = 0; i < frames.length; i++) {
++          if (this.handleMessage(client, frames[i]) === 'ready') {
++            ready = true;
++            this.reconnectAttempts = 0;
+           }
+-        });
+-        _this.client.on('close', /*#__PURE__*/function () {
+-          var _ref = _asyncToGenerator(function* (hasError) {
+-            console.info(_this.host + " Remote Connection closed ", hasError);
+-
+-            // Don't restart if it was manually stopped
+-            if (_this.isManualStop) {
+-              console.log('RemoteManager.close() after manual stop - not restarting');
+-              _this.isManualStop = false; // Reset flag for future connections
+-              return;
+-            }
+-            if (hasError) {
+-              console.log('RemoteManager.close() hasError');
+-              reject(_this.error.code);
+-              if (_this.error.code === "ECONNRESET") {
+-                console.log('RemoteManager.close() hasError ECONNRESET');
+-                _this.emit('unpaired');
+-              } else if (_this.error.code === "ECONNREFUSED") {
+-                console.log('RemoteManager.close() hasError ECONNREFUSED');
+-                // L'appareil n'est pas encore prêt : on relance
+-                yield new Promise(resolve => setTimeout(resolve, 1000));
+-                yield _this.start().catch(error => {
+-                  console.error(error);
+-                });
+-              } else if (_this.error.code === "EHOSTDOWN") {
+-                // L'appareil est down, on ne fait rien
+-                console.log('RemoteManager.close() hasError EHOSTDOWN');
+-              } else {
+-                // Dans le doute on redémarre
+-                console.log('RemoteManager.close() unknown error => start again');
+-                yield new Promise(resolve => setTimeout(resolve, 1000));
+-                yield _this.start().catch(error => {
+-                  console.error(error);
+-                });
+-              }
+-            } else {
+-              // Si pas d'erreur on relance. Si elle s'est éteinte alors une erreur empéchera de relancer encore
+-              console.log('RemoteManager.close() no error => start again');
+-              yield new Promise(resolve => setTimeout(resolve, 1000));
+-              yield _this.start().catch(error => {
+-                console.error(error);
+-              });
+-            }
+-          });
+-          return function (_x) {
+-            return _ref.apply(this, arguments);
+-          };
+-        }());
+-        _this.client.on('error', error => {
+-          console.error(_this.host, error);
+-          _this.error = error;
+-        });
++        }
+       });
+-    })();
++
++      client.on('error', error => {
++        console.debug(this.host + " Remote error", error);
++        this.error = error;
++      });
++
++      client.on('close', hasError => {
++        console.info(this.host + " Remote Connection closed ", hasError);
++        if (this.client === client) this.client = null;
++        if (this.disposed) return;
++
++        var message = errorMessage(this.error) || (typeof hasError === 'string' ? hasError : '');
++        if (hasError) reject(message || 'Remote connection failed');
++
++        if (hasError && !ready && CERTIFICATE_REJECTED.test(message)) {
++          // Le Player coupe avant même que la connexion soit prête : il
++          // refuse notre certificat (appairage révoqué côté TV).
++          this.emit('unpaired');
++        } else {
++          // Coupure après connexion (TV redémarrée, Wi-Fi…) ou Player
++          // injoignable : on retente, de plus en plus espacé.
++          this.emit('reconnecting');
++          this.scheduleReconnect();
++        }
++      });
++    });
++  }
++
++  scheduleReconnect() {
++    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
++    var delay = Math.min(RECONNECT_MIN_DELAY_MS * Math.pow(2, this.reconnectAttempts), RECONNECT_MAX_DELAY_MS);
++    this.reconnectAttempts++;
++    this.reconnectTimer = setTimeout(() => {
++      this.reconnectTimer = null;
++      this.start().catch(error => console.debug(error));
++    }, delay);
++  }
++
++  handleMessage(client, frame) {
++    var message = this.remoteMessageManager.parse(frame);
++    if (message.remoteConfigure) {
++      client.write(this.remoteMessageManager.createRemoteConfigure(622, "Build.MODEL", "Build.MANUFACTURER", 1, "Build.VERSION.RELEASE"));
++      this.emit('ready');
++      return 'ready';
++    } else if (message.remoteSetActive) {
++      client.write(this.remoteMessageManager.createRemoteSetActive(622));
++    } else if (message.remotePingRequest) {
++      client.write(this.remoteMessageManager.createRemotePingResponse(message.remotePingRequest.val1));
++    } else if (message.remoteImeKeyInject) {
++      this.emit('current_app', message.remoteImeKeyInject.appInfo && message.remoteImeKeyInject.appInfo.appPackage);
++    } else if (message.remoteStart) {
++      this.emit('powered', Boolean(message.remoteStart.started));
++    } else if (message.remoteSetVolumeLevel) {
++      this.emit('volume', {
++        level: message.remoteSetVolumeLevel.volumeLevel,
++        maximum: message.remoteSetVolumeLevel.volumeMax,
++        muted: message.remoteSetVolumeLevel.volumeMuted
++      });
++    } else if (message.remoteError) {
++      this.emit('error', { error: message.remoteError });
++    }
++    return undefined;
+   }
++
++  write(payload) {
++    var client = this.client;
++    if (!client || client.destroyed) {
++      throw new Error('Socket is closed');
++    }
++    client.write(payload);
++  }
++
+   sendPower() {
+-    this.client.write(this.remoteMessageManager.createRemoteKeyInject(this.remoteMessageManager.RemoteDirection.SHORT, this.remoteMessageManager.RemoteKeyCode.KEYCODE_POWER));
++    this.write(this.remoteMessageManager.createRemoteKeyInject(this.remoteMessageManager.RemoteDirection.SHORT, this.remoteMessageManager.RemoteKeyCode.KEYCODE_POWER));
+   }
++
+   sendKey(key, direction) {
+-    this.client.write(this.remoteMessageManager.createRemoteKeyInject(direction, key));
++    this.write(this.remoteMessageManager.createRemoteKeyInject(direction, key));
+   }
++
+   sendAppLink(app_link) {
+-    this.client.write(this.remoteMessageManager.createRemoteRemoteAppLinkLaunchRequest(app_link));
++    this.write(this.remoteMessageManager.createRemoteRemoteAppLinkLaunchRequest(app_link));
+   }
++
+   stop() {
+-    this.isManualStop = true;
+-    this.client.destroy();
++    this.disposed = true;
++    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
++    this.reconnectTimer = null;
++    if (this.client) this.client.destroy();
++    this.client = null;
+   }
+ }
+-exports.RemoteManager = RemoteManager;
+\ No newline at end of file
++
++exports.RemoteManager = RemoteManager;

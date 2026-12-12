@@ -14,7 +14,16 @@ Freebox.
 - **TypeScript**
 - **[react-native-androidtv-remote](https://github.com/vricosti/react-native-androidtv-remote)**
   — implémentation du protocole Android TV Remote v2 (pairing, envoi de
-  touches, lancement d'apps).
+  touches, lancement d'apps). Patchée via `patch-package` pour corriger
+  plusieurs défauts :
+  - découpage des messages reçus ;
+  - codes d'appairage commençant par 80–FF refusés à tort ;
+  - reconnexions « fantômes » après arrêt ;
+  - boucle de reconnexion sans fin ;
+  - appairage révoqué jamais détecté sur Android.
+
+  Le test `__tests__/androidtvRemote.test.js` la vérifie contre un faux
+  Player.
 - **react-native-tcp-socket** (patché via `patch-package`) — sockets TCP/TLS
   pour la connexion au Player.
 - **react-native-modpow** (patché) — calcul cryptographique pour la
@@ -42,6 +51,10 @@ Freebox.
   pendant que le reste s'estompe.
 - **Robustesse réseau.** Toutes les commandes envoyées sont protégées contre
   les coupures transitoires de socket — une commande qui échoue ne fait
-  jamais planter l'app, et la reconnexion se fait sans intervention.
+  jamais planter l'app, et la reconnexion se fait sans intervention, de plus
+  en plus espacée tant que le Player reste injoignable.
+- **Réappairage.** Si le Player refuse le certificat (appairage révoqué côté
+  TV), les Réglages s'ouvrent avec *Réessayer* / *Réappairer*. Un mauvais
+  code PIN peut être corrigé sans relancer l'appairage.
 - **Raccourcis d'applications** (YouTube, Prime Video) via lancement direct,
   sans passer par le Play Store.

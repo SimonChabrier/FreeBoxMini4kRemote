@@ -27,11 +27,11 @@ export function RemoteScreen() {
     FavoritesService.load();
   }, []);
 
-  // Premier appairage : la TV affiche un code PIN dès que l'événement 'secret'
-  // arrive, donc on ouvre directement les réglages pour le saisir sans action
-  // manuelle de l'utilisateur.
+  // Premier appairage (la TV affiche un code PIN dès l'événement 'secret') ou
+  // échec de connexion / appairage révoqué (boutons Réessayer / Réappairer) :
+  // on ouvre directement les réglages, sans action manuelle de l'utilisateur.
   useEffect(() => {
-    if (state === 'pairing_required') {
+    if (state === 'pairing_required' || state === 'error') {
       setSettingsVisible(true);
     }
   }, [state]);

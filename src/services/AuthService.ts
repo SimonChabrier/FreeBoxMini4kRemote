@@ -95,11 +95,24 @@ class AuthServiceImpl {
     return updated;
   }
 
+  // Supprimer un Player efface aussi son certificat : le réajouter plus tard
+  // relancera un appairage propre.
   async removePlayer(host: string): Promise<SavedPlayer[]> {
     const players = await this.getSavedPlayers();
     const updated = players.filter(p => p.host !== host);
     await AsyncStorage.setItem(PLAYERS_STORAGE_KEY, JSON.stringify(updated));
+    await Keychain.resetGenericPassword({ service: certServiceForHost(host) });
+    if (host === this.host) {
+      this.disconnect();
+    }
     return updated;
+  }
+
+  // Oublie le certificat du Player courant et relance un appairage (la TV
+  // affiche un nouveau code). Utile quand le Player a révoqué l'appairage.
+  async repair(): Promise<void> {
+    await Keychain.resetGenericPassword({ service: certServiceForHost(this.host) });
+    await this.connect();
   }
 
   // Se connecte à la TV. Réutilise le certificat stocké s'il existe (reconnexion
@@ -123,44 +136,55 @@ class AuthServiceImpl {
       cert,
     });
     this.remote = remote;
+    // Après un changement de Player ou une reconnexion manuelle, l'ancienne
+    // connexion peut encore émettre (ex: appairage annulé) : on l'ignore pour
+    // qu'elle n'écrase pas l'état de la nouvelle.
+    const current = () => this.remote === remote;
 
-    remote.on('secret', () => this.setState('pairing_required'));
-    remote.on('ready', () => this.setState('connected'));
+    remote.on('secret', () => current() && this.setState('pairing_required'));
+    remote.on('ready', () => current() && this.setState('connected'));
+    // Coupure détectée par la lib : elle se reconnecte seule et réémettra
+    // 'ready'. On l'affiche sans attendre qu'une commande échoue.
+    remote.on('reconnecting', () => current() && this.setState('reconnecting'));
+    // Le Player refuse notre certificat : les Réglages proposent de réappairer.
     remote.on('unpaired', () => {
-      this.setState('disconnected');
+      if (!current()) return;
+      this.setState('error');
       this.setPoweredOn(false);
     });
     // État réel d'allumage/veille du Player (indépendant de l'état de la
     // connexion réseau, qui elle reste active même en veille).
-    remote.on('powered', poweredOn => this.setPoweredOn(poweredOn));
+    remote.on('powered', poweredOn => current() && this.setPoweredOn(poweredOn));
     // EventEmitter jette une exception non interceptée si 'error' est émis
     // sans listener : on doit toujours en avoir un, même minimal.
     remote.on('error', error => {
       console.warn('AndroidRemote error', error);
     });
 
+    const host = this.host;
     try {
       await remote.start();
+      if (!current()) return;
       const newCert = remote.getCertificate();
       if (newCert?.key && newCert?.cert) {
         await Keychain.setGenericPassword('freebox-cert', JSON.stringify(newCert), {
-          service: certServiceForHost(this.host),
+          service: certServiceForHost(host),
         });
       }
     } catch {
-      this.setState('error');
+      if (current()) {
+        this.setState('error');
+      }
     }
   }
 
   // Renvoie true si le code était correct (le pairing se termine alors en tâche
-  // de fond et l'état passera à 'connected' via l'événement 'ready').
+  // de fond et l'état passera à 'connected' via l'événement 'ready'). Un code
+  // incorrect laisse l'appairage en cours : l'utilisateur peut corriger sa
+  // saisie, le code reste affiché sur la TV.
   async submitPairingCode(code: string): Promise<boolean> {
     if (!this.remote) return false;
-    const accepted = await this.remote.sendPairingCode(code);
-    if (!accepted) {
-      this.setState('error');
-    }
-    return accepted;
+    return this.remote.sendPairingCode(code);
   }
 
   // Appelé quand une commande échoue parce que la connexion est en fait
